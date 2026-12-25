@@ -45,7 +45,7 @@ export const app = reactive<AppState>({
   ready: false,
   fatal: null,
   mode: backend.mode,
-  version: '1.4.0',
+  version: '1.5.0',
   credentials: null,
   settings: { ...DEFAULT_SETTINGS },
   savedEndpoints: [],
