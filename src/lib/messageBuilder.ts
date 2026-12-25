@@ -53,6 +53,10 @@ export interface MessageDraft {
   /** Passive reply: both fields come from the inbound event. */
   msgId: string
   msgSeq: string
+  /** Passive reply by event ID (`event_id`, mutually exclusive with `msg_id`). */
+  eventId: string
+  /** C2C text / Markdown auto-suggestions (`suggest_prompt`). */
+  suggestPrompts: string[]
   /** Quote an earlier message via `message_reference`. */
   referenceId: string
   ignoreReferenceError: boolean
@@ -160,6 +164,8 @@ export function emptyDraft(): MessageDraft {
     mediaFileInfo: '',
     msgId: '',
     msgSeq: '1',
+    eventId: '',
+    suggestPrompts: [],
     referenceId: '',
     ignoreReferenceError: false,
     keyboardJson: '',
@@ -279,6 +285,17 @@ export function buildMessageBody(
     }
   }
 
+  const eventId = draft.eventId.trim()
+  if (eventId && (scope === 'group' || scope === 'c2c')) {
+    body.event_id = eventId
+  }
+
+  // `suggest_prompt` is only supported on C2C text / Markdown messages.
+  if (scope === 'c2c' && (draft.kind === 'text' || draft.kind === 'markdown')) {
+    const prompts = draft.suggestPrompts.map((text) => text.trim()).filter(Boolean)
+    if (prompts.length) body.suggest_prompt = prompts.map((text) => ({ text }))
+  }
+
   const referenceId = draft.referenceId.trim()
   if (referenceId) {
     body.message_reference = {
@@ -383,6 +400,13 @@ export function parseMessageBody(text: string): MessageDraft {
   if (data.msg_seq !== undefined && data.msg_seq !== null) {
     draft.msgSeq = String(data.msg_seq)
   }
+  draft.eventId = asString(data.event_id)
+  if (Array.isArray(data.suggest_prompt)) {
+    draft.suggestPrompts = data.suggest_prompt
+      .filter(isRecord)
+      .map((row) => asString(row.text).trim())
+      .filter(Boolean)
+  }
 
   if (isRecord(data.message_reference)) {
     draft.referenceId = asString(data.message_reference.message_id)
@@ -430,6 +454,19 @@ export function validateMessageDraft(
   const seq = draft.msgSeq.trim()
   if (msgId && seq && (!/^\d+$/.test(seq) || Number(seq) < 1)) {
     return 'msg_seq 需要是正整数'
+  }
+
+  const eventId = draft.eventId.trim()
+  if (msgId && eventId) {
+    return 'msg_id 与 event_id 只能填写一个'
+  }
+
+  if (scope === 'c2c' && (draft.kind === 'text' || draft.kind === 'markdown')) {
+    const prompts = draft.suggestPrompts.map((text) => text.trim()).filter(Boolean)
+    if (prompts.length > 3) return '自动建议最多 3 条'
+    if (prompts.some((text) => [...text].length > 20)) {
+      return '每条自动建议最多 20 个汉字'
+    }
   }
 
   return null

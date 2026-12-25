@@ -136,6 +136,26 @@ describe('MessageBuilderModal', () => {
     ).toBe(true)
   })
 
+  it('exposes event_id and c2c suggest_prompt in the builder', async () => {
+    const c2c = mountModal('c2c')
+
+    await c2c.find('input[placeholder="事件最外层的 id（可留空）"]').setValue('EVT_1')
+    await button(c2c, '添加建议')!.trigger('click')
+    await c2c.find('input[placeholder="点击后直接作为用户消息发送"]').setValue('继续展开讲讲')
+    await button(c2c, '填入请求体')!.trigger('click')
+
+    expect(c2c.emitted('apply')?.[0]?.[0]).toEqual({
+      content: '你好，QBotWire',
+      msg_type: 0,
+      event_id: 'EVT_1',
+      suggest_prompt: [{ text: '继续展开讲讲' }],
+    })
+
+    const group = mountModal('group')
+    expect(group.text()).not.toContain('自动建议 suggest_prompt')
+    expect(group.find('input[placeholder="事件最外层的 id（可留空）"]').exists()).toBe(true)
+  })
+
   it('quick-inserts a cached material image into markdown', async () => {
     const asset: MediaAsset = {
       imageId: '102030405_kline',

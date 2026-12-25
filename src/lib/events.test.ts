@@ -291,4 +291,145 @@ describe('formatEvent', () => {
     expect(view.author?.name).toBe('新朋友')
     expect(view.fields.find((field) => field.label === '昵称')?.value).toBe('新朋友')
   })
+
+  // 戳一戳 is delivered as a message event with message_type=104 and `nudge`.
+  it('formats a group poke with its sender, receiver and action', () => {
+    const view = formatEvent(
+      event('GROUP_AT_MESSAGE_CREATE', {
+        id: 'poke-1',
+        content: '小华戳了戳你',
+        timestamp: '2026-12-24T21:53:39+08:00',
+        group_openid: 'group-1',
+        message_type: 104,
+        author: {
+          id: 'member-poke',
+          username: '小华',
+          member_openid: 'member-poke',
+          member_nickname: '小华',
+          union_openid: 'union-poke',
+        },
+        nudge: {
+          from: {
+            id: 'member-poke',
+            username: '小华',
+            member_openid: 'member-poke',
+            member_nickname: '小华',
+            union_openid: 'union-poke',
+          },
+          to: {
+            id: 'bot-poke',
+            username: '机器人123',
+            bot: true,
+            member_openid: 'bot-poke',
+            is_you: true,
+            member_nickname: '机器人123',
+          },
+          action: '戳一戳',
+        },
+      }),
+      lookup,
+    )
+
+    expect(view.title).toBe('群聊戳一戳')
+    expect(view.subtitle).toBe('小华戳了戳你')
+    expect(view.category).toBe('message')
+    expect(view.fields.find((field) => field.label === '发起者')?.value).toBe('小华')
+    expect(view.fields.find((field) => field.label === '发起者 OpenID')?.value).toBe('member-poke')
+    expect(view.fields.find((field) => field.label === '接收者')?.value).toBe('机器人123')
+    expect(view.fields.find((field) => field.label === '接收者 OpenID')?.value).toBe('bot-poke')
+    expect(view.fields.find((field) => field.label === '戳一戳动作')?.value).toBe('戳一戳')
+    expect(view.fields.find((field) => field.label === '接收者是当前机器人')?.value).toBe('是')
+  })
+
+  it('formats a c2c poke', () => {
+    const view = formatEvent(
+      event('C2C_MESSAGE_CREATE', {
+        id: 'poke-2',
+        content: '小华戳了戳你',
+        message_type: 104,
+        author: { id: 'u-poke', user_openid: 'u-poke', username: '小华' },
+        nudge: {
+          from: { id: 'u-poke', username: '小华', user_openid: 'u-poke' },
+          to: { id: 'bot-poke', username: '机器人123', user_openid: 'bot-poke' },
+          action: '戳一戳',
+        },
+      }),
+    )
+
+    expect(view.title).toBe('单聊戳一戳')
+    expect(view.fields.find((field) => field.label === '发起者')?.value).toBe('小华')
+    expect(view.fields.find((field) => field.label === '接收者 OpenID')?.value).toBe('bot-poke')
+  })
+
+  // 2026-12-11 changelog: group bot state / permission / role events.
+  it('formats the 2026-12-11 group bot state events', () => {
+    const proactive = formatEvent(
+      event('GROUP_BOT_PROACTIVE_MSG_CHANGE', {
+        timestamp: 1796119332,
+        group_openid: 'group-1',
+        bot_openid: 'bot-1',
+        op_member_openid: 'op-1',
+        allow_proactive_msg: false,
+        previous_allow_proactive_msg: true,
+      }),
+      lookup,
+    )
+    expect(proactive.title).toBe('机器人主动消息开关变更')
+    expect(proactive.category).toBe('lifecycle')
+    expect(proactive.fields.find((field) => field.label === '主动消息')?.value).toBe('关闭')
+    expect(proactive.fields.find((field) => field.label === '变更前')?.value).toBe('开启')
+
+    const scope = formatEvent(
+      event('GROUP_BOT_RECV_SCOPE_CHANGE', {
+        timestamp: 1796119332,
+        group_openid: 'group-1',
+        bot_openid: 'bot-1',
+        op_member_openid: 'op-1',
+        recv_msg_setting: 'all',
+        previous_recv_msg_setting: 'only_mention',
+      }),
+    )
+    expect(scope.title).toBe('机器人接收消息范围变更')
+    expect(scope.fields.find((field) => field.label === '接收消息范围')?.value).toBe('all')
+
+    const permission = formatEvent(
+      event('GROUP_BOT_PERMISSION_CHANGE', {
+        timestamp: 1796119332,
+        group_openid: 'group-1',
+        bot_openid: 'bot-1',
+        op_member_openid: 'op-1',
+        changes: [{ permission: 'recall_others_message', enabled: true }],
+      }),
+    )
+    expect(permission.title).toBe('机器人管理员权限变更')
+    expect(permission.fields.find((field) => field.label === '权限变更')?.value).toContain(
+      '撤回他人消息',
+    )
+    expect(permission.fields.find((field) => field.label === '权限变更')?.value).toContain('开启')
+
+    const role = formatEvent(
+      event('GROUP_MEMBER_ROLE_CHANGE', {
+        timestamp: 1796119332,
+        group_openid: 'group-1',
+        member_openid: 'bot-1',
+        op_member_openid: 'op-1',
+        member_role: 'admin',
+        previous_member_role: 'member',
+        admin_permissions: [
+          { permission: 'remove_member', group_authorized: true },
+          { permission: 'at_all_members', group_authorized: false },
+        ],
+      }),
+    )
+    expect(role.title).toBe('群成员角色变更')
+    expect(role.category).toBe('member')
+    expect(role.fields.find((field) => field.label === '角色')?.value).toBe('admin')
+    expect(role.fields.find((field) => field.label === '管理员权限')?.value).toContain('已授权')
+    expect(role.fields.find((field) => field.label === '管理员权限')?.value).toContain('未授权')
+  })
+
+  it('marks the retired group receive events as offline', () => {
+    expect(formatEvent(event('GROUP_MSG_RECEIVE', {})).title).toContain('已下线')
+    expect(formatEvent(event('GROUP_MSG_REJECT', {})).title).toContain('已下线')
+  })
 })

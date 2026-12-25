@@ -83,6 +83,8 @@ function defaultGroups(): GroupEntry[] {
       avatar: demoAvatar('g_demo_1001', 'M'),
       memberCount: 128,
       unionGroupOpenid: 'union_group_demo_1001',
+      ownerOpenid: 'owner_demo_1001',
+      ownerUnionOpenid: 'owner_union_demo_1001',
       source: 'GROUP_AT_MESSAGE_CREATE',
       firstSeen: at,
       lastSeen: at,
@@ -95,6 +97,8 @@ function defaultGroups(): GroupEntry[] {
       avatar: demoAvatar('g_demo_1002', 'Q'),
       memberCount: 12,
       unionGroupOpenid: null,
+      ownerOpenid: null,
+      ownerUnionOpenid: null,
       source: 'GROUP_AT_MESSAGE_CREATE',
       firstSeen: at,
       lastSeen: at,
@@ -250,6 +254,8 @@ export function createMockBackend(): Backend {
       avatar: demoAvatar(openid, name),
       memberCount: null,
       unionGroupOpenid: null,
+      ownerOpenid: null,
+      ownerUnionOpenid: null,
       source: 'GROUP_AT_MESSAGE_CREATE',
       firstSeen: nowIso(),
       lastSeen: nowIso(),
@@ -283,7 +289,61 @@ export function createMockBackend(): Backend {
     }
   }
 
-  const sampleEvent = (kind: 'group' | 'c2c' | 'guild') => {
+  const samplePokeEvent = () => {
+    const at = nowIso()
+    const group = SAMPLE_GROUPS[0]
+    const user = SAMPLE_USERS[0]
+    const groupName = 'Moonlark 开发者群'
+    const userName = '小灯'
+    ensureDemoGroup(group, groupName)
+    ensureDemoUser(user, userName)
+    bumpCounter(group, groupName)
+    pushEvent('GROUP_AT_MESSAGE_CREATE', {
+      id: `mock_poke_${Date.now()}`,
+      content: '小灯戳了戳你',
+      group_openid: group,
+      union_group_openid: 'union_group_demo_1001',
+      message_type: 104,
+      author: {
+        id: user,
+        member_openid: user,
+        member_nickname: '小灯（群昵称）',
+        member_role: 'member',
+        username: userName,
+        avatar: demoAvatar(user, '灯'),
+        union_openid: 'union_demo_9527',
+      },
+      nudge: {
+        from: {
+          id: user,
+          username: userName,
+          member_openid: user,
+          member_nickname: '小灯（群昵称）',
+          union_openid: 'union_demo_9527',
+        },
+        to: {
+          id: 'bot_demo_102030405',
+          username: DEMO_BOT.username,
+          bot: true,
+          member_openid: 'bot_demo_102030405',
+          is_you: true,
+          member_nickname: DEMO_BOT.username,
+        },
+        action: '戳一戳',
+      },
+      timestamp: at,
+      msg_seq: eventSeq,
+      attachments: [],
+      mentions: [],
+    })
+    emitCache()
+  }
+
+  const sampleEvent = (kind: 'group' | 'c2c' | 'guild' | 'poke') => {
+    if (kind === 'poke') {
+      samplePokeEvent()
+      return
+    }
     const at = nowIso()
     if (kind === 'group') {
       const group = SAMPLE_GROUPS[Math.floor(Math.random() * SAMPLE_GROUPS.length)]
@@ -352,7 +412,13 @@ export function createMockBackend(): Backend {
   const startDemoStream = () => {
     if (timer) return
     timer = setInterval(() => {
-      const kinds: Array<'group' | 'c2c' | 'guild'> = ['group', 'group', 'c2c', 'guild']
+      const kinds: Array<'group' | 'c2c' | 'guild' | 'poke'> = [
+        'group',
+        'group',
+        'c2c',
+        'guild',
+        'poke',
+      ]
       sampleEvent(kinds[Math.floor(Math.random() * kinds.length)])
     }, 6500)
   }
@@ -425,6 +491,52 @@ export function createMockBackend(): Backend {
         group_openid: openid,
         group_name: group?.name ?? '演示群聊',
         group_member_num: group?.memberCount ?? 0,
+        union_group_openid: group?.unionGroupOpenid ?? undefined,
+        owner_openid: group?.ownerOpenid ?? 'owner_demo_1001',
+        owner_union_openid: group?.ownerUnionOpenid ?? 'owner_union_demo_1001',
+      }
+    } else if (/^\/v2\/groups\/[^/]+\/announces$/.test(request.path) && request.method === 'GET') {
+      const openid = request.path.split('/')[3]
+      const group = cache.groups.find((item) => item.openid === openid)
+      body = {
+        announces: [
+          {
+            content: `欢迎来到 ${group?.name ?? '演示群聊'}，请先阅读入群须知。`,
+            publish_time: nowIso(),
+            pinned: false,
+            publisher_openid: 'owner_demo_1001',
+            publisher_name: '群主',
+            read_count: 0,
+            images: [],
+            type: 'instruction',
+          },
+          {
+            content: '本周五晚八点在语音频道举办分享会。',
+            publish_time: nowIso(),
+            pinned: true,
+            publisher_openid: 'owner_demo_1001',
+            publisher_name: '群主',
+            read_count: 12,
+            images: [],
+            type: 'announcement',
+          },
+        ],
+        next_cursor: '',
+      }
+    } else if (/^\/v2\/groups\/[^/]+\/bot_state$/.test(request.path) && request.method === 'GET') {
+      const openid = request.path.split('/')[3]
+      body = {
+        member_openid: 'bot_demo_102030405',
+        joined_at: nowIso(),
+        allow_proactive_msg: true,
+        recv_msg_setting: 'all',
+        member_role: 'admin',
+        admin_permissions: [
+          { permission: 'remove_member', group_authorized: true },
+          { permission: 'recall_others_message', group_authorized: true },
+          { permission: 'at_all_members', group_authorized: false },
+        ],
+        group_openid: openid,
       }
     } else if (statusCode === 404) {
       body = { code: 404, message: '演示模式：没有这个接口', path: request.path }
@@ -617,6 +729,8 @@ export function createMockBackend(): Backend {
       group.infoFetchedAt = nowIso()
       group.lastSeen = nowIso()
       group.unionGroupOpenid = group.unionGroupOpenid ?? `union_${groupOpenid}`
+      group.ownerOpenid = group.ownerOpenid ?? `owner_${groupOpenid}`
+      group.ownerUnionOpenid = group.ownerUnionOpenid ?? `owner_union_${groupOpenid}`
       persist()
       emitCache()
       return group

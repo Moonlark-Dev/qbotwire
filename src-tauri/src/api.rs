@@ -494,6 +494,9 @@ pub struct GroupInfo {
     pub member_count: Option<i64>,
     /// Cross-app group OpenID added by the 2026-11-16 API change.
     pub union_group_openid: Option<String>,
+    /// Group owner added by the 2026-12-11 API change.
+    pub owner_openid: Option<String>,
+    pub owner_union_openid: Option<String>,
 }
 
 pub async fn fetch_group_info(
@@ -520,6 +523,8 @@ fn parse_group_info(value: &Value) -> GroupInfo {
                 .or_else(|| value.as_str().and_then(|text| text.parse::<i64>().ok()))
         }),
         union_group_openid: non_empty_string(value, "union_group_openid"),
+        owner_openid: non_empty_string(value, "owner_openid"),
+        owner_union_openid: non_empty_string(value, "owner_union_openid"),
     }
 }
 
@@ -676,13 +681,20 @@ mod tests {
             "group_openid": "g-1",
             "group_name": "读书分享会",
             "group_member_num": 256,
-            "union_group_openid": "union-g-1"
+            "union_group_openid": "union-g-1",
+            "owner_openid": "owner-1",
+            "owner_union_openid": "owner-union-1"
         }));
         assert_eq!(info.name.as_deref(), Some("读书分享会"));
         assert_eq!(info.member_count, Some(256));
         assert_eq!(info.union_group_openid.as_deref(), Some("union-g-1"));
+        assert_eq!(info.owner_openid.as_deref(), Some("owner-1"));
+        assert_eq!(info.owner_union_openid.as_deref(), Some("owner-union-1"));
         assert!(parse_group_info(&serde_json::json!({}))
             .union_group_openid
+            .is_none());
+        assert!(parse_group_info(&serde_json::json!({}))
+            .owner_openid
             .is_none());
     }
 

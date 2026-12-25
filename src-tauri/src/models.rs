@@ -303,6 +303,11 @@ pub struct GroupEntry {
     /// third-party app is bound to the bot.
     #[serde(default)]
     pub union_group_openid: Option<String>,
+    /// Group owner openid / union openid (2026-12-11 API change).
+    #[serde(default)]
+    pub owner_openid: Option<String>,
+    #[serde(default)]
+    pub owner_union_openid: Option<String>,
     #[serde(default)]
     pub source: Option<String>,
     pub first_seen: String,

@@ -137,6 +137,18 @@ describe('API catalogue', () => {
     })
   })
 
+  // 2026-12-11 changelog: GET /v2/groups/{group_openid}/announces.
+  it('lists the group announcement endpoint', () => {
+    const endpoint = getEndpoint('group.announces')
+    expect(endpoint?.method).toBe('GET')
+    expect(endpoint?.path).toBe('/v2/groups/{group_openid}/announces')
+    expect(endpoint?.category).toBe('群聊管理')
+    expect(endpoint?.query.map((row) => row.name)).toEqual(['cursor', 'limit'])
+    expect(endpoint?.body).toBe('')
+    expect(endpoint?.auth).toBe(true)
+    expect(endpoint?.pathParams.map((param) => param.name)).toEqual(['group_openid'])
+  })
+
   // 2026-11-16 changelog: GET /v2/users/{user_openid}/info.
   it('lists the 2026-11-16 user profile endpoint', () => {
     const endpoint = getEndpoint('user.info')

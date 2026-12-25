@@ -110,7 +110,7 @@ export const CATALOG: CatalogEndpoint[] = [
     category: "群聊",
     method: 'POST',
     path: "/v2/groups/{group_openid}/messages",
-    description: "被动回复 60 分钟内有效，每条消息默认 5 次（机器人管理员为群主 / 群管理员时 50 次）；msg_id 也可用于单聊接口私聊回复发送者",
+    description: "被动回复 60 分钟内有效，每条消息默认 5 次（机器人管理员为群主 / 群管理员时 50 次）；msg_id 也可用于单聊接口私聊回复发送者；event_id 支持 INTERACTION_CREATE / GROUP_ADD_ROBOT / GROUP_BOT_RECV_SCOPE_CHANGE",
     pathParams: [
       { name: 'group_openid', label: "群 OpenID", kind: 'group' },
     ],
@@ -125,7 +125,7 @@ export const CATALOG: CatalogEndpoint[] = [
     category: "群聊",
     method: 'DELETE',
     path: "/v2/groups/{group_openid}/messages/{message_id}",
-    description: "撤回群聊消息",
+    description: "撤回 2 分钟内的消息；40064009 = 已被其他成员撤回，40064010 = 已被本机器人撤回（不能重复撤回）",
     pathParams: [
       { name: 'group_openid', label: "群 OpenID", kind: 'group' },
       { name: 'message_id', label: "消息 ID", kind: 'generic' },
@@ -140,7 +140,7 @@ export const CATALOG: CatalogEndpoint[] = [
     category: "单聊",
     method: 'POST',
     path: "/v2/users/{openid}/messages",
-    description: "被动回复 60 分钟内有效（单聊每条最多 4 次）；也可传群消息 msg_id 私聊回复该消息发送者（需好友关系，按群消息规则计次）",
+    description: "被动回复 60 分钟内有效（单聊每条最多 4 次）；也可传群消息 msg_id 私聊回复该消息发送者（需好友关系，按群消息规则计次）；文本 / Markdown 可带 suggest_prompt（最多 3 条、每条 ≤20 个汉字）；event_id 支持 INTERACTION_CREATE / C2C_MSG_RECEIVE / FRIEND_ADD",
     pathParams: [
       { name: 'openid', label: "用户 OpenID", kind: 'user' },
     ],
@@ -155,7 +155,7 @@ export const CATALOG: CatalogEndpoint[] = [
     category: "单聊",
     method: 'POST',
     path: "/v2/users/{user_openid}/stream_messages",
-    description: "首片 index=0 不带 stream_msg_id，响应里的 id 即后续分片要带的 stream_msg_id；index 递增，最后一片 input_state=10；支持 content_type=markdown（50 QPS）",
+    description: "首片 index=0 不带 stream_msg_id，响应里的 id 即后续分片要带的 stream_msg_id；index 递增；input_state：1 生成中、10 生成结束、11 自动建议生成中、20 消息发送完成；要带自动建议时正文后不要发 10，在 input_state=20 的收尾片传 suggest_prompt（最多 3 条、每条 ≤20 个汉字）；支持 content_type=markdown（50 QPS）",
     pathParams: [
       { name: 'user_openid', label: "用户 OpenID", kind: 'user' },
     ],
@@ -184,7 +184,7 @@ export const CATALOG: CatalogEndpoint[] = [
     category: "群聊管理",
     method: 'GET',
     path: "/v2/groups/{group_openid}/bot_state",
-    description: "获取机器人群内状态（含主动消息开关）",
+    description: "响应含 recv_msg_setting、member_role 与 admin_permissions（remove_member / recall_others_message / at_all_members，含群主授权状态）",
     pathParams: [
       { name: 'group_openid', label: "群 OpenID", kind: 'group' },
     ],
@@ -198,11 +198,28 @@ export const CATALOG: CatalogEndpoint[] = [
     category: "群聊管理",
     method: 'GET',
     path: "/v2/groups/{group_openid}/info",
-    description: "获取群基本信息",
+    description: "响应含群主 owner_openid / owner_union_openid 与 union_group_openid；30 QPS（按 appid）",
     pathParams: [
       { name: 'group_openid', label: "群 OpenID", kind: 'group' },
     ],
     query: [],
+    body: "",
+    auth: true,
+  },
+  {
+    id: 'group.announces',
+    name: "查询群公告列表（含入群须知，游标分页）",
+    category: "群聊管理",
+    method: 'GET',
+    path: "/v2/groups/{group_openid}/announces",
+    description: "入群须知仅在首页且排在最前，公告与入群须知按时间倒序；limit 默认 10、最大 50；仅白名单机器人可用（11253）",
+    pathParams: [
+      { name: 'group_openid', label: "群 OpenID", kind: 'group' },
+    ],
+    query: [
+      { name: 'cursor', label: "游标", placeholder: "" },
+      { name: 'limit', label: "数量", placeholder: "10" },
+    ],
     body: "",
     auth: true,
   },

@@ -108,6 +108,36 @@ describe('buildMessageBody', () => {
     })
   })
 
+  it('builds event_id replies and c2c suggest_prompt suggestions', () => {
+    const body = buildMessageBody(
+      draft({
+        content: 'hi',
+        eventId: 'EVT_1',
+        suggestPrompts: [' 今天适合做点什么？ ', '', '讲个冷笑话'],
+      }),
+      'c2c',
+    )
+
+    expect(body).toEqual({
+      content: 'hi',
+      msg_type: 0,
+      event_id: 'EVT_1',
+      suggest_prompt: [{ text: '今天适合做点什么？' }, { text: '讲个冷笑话' }],
+    })
+  })
+
+  it('only emits suggest_prompt for c2c text / markdown messages', () => {
+    expect(
+      buildMessageBody(draft({ content: 'hi', suggestPrompts: ['继续'] }), 'group'),
+    ).not.toHaveProperty('suggest_prompt')
+    expect(
+      buildMessageBody(
+        draft({ kind: 'markdown', content: '', markdownContent: '## hi', suggestPrompts: ['继续'] }),
+        'c2c',
+      ).suggest_prompt,
+    ).toEqual([{ text: '继续' }])
+  })
+
   it('builds media, message references and keyboard', () => {
     const keyboard = { content: { rows: [] } }
     const body = buildMessageBody(
@@ -200,6 +230,18 @@ describe('parseMessageBody', () => {
     expect(parsed.content).toBe('你好，QBotWire')
   })
 
+  it('round-trips event_id and suggest_prompt', () => {
+    const parsed = parseMessageBody(
+      JSON.stringify({
+        content: 'hi',
+        event_id: 'EVT_2',
+        suggest_prompt: [{ text: '继续' }, { text: '换个说法' }],
+      }),
+    )
+    expect(parsed.eventId).toBe('EVT_2')
+    expect(parsed.suggestPrompts).toEqual(['继续', '换个说法'])
+  })
+
   it('prefills keyboard JSON pretty-printed', () => {
     const parsed = parseMessageBody(
       JSON.stringify({ content: 'hi', keyboard: { content: { rows: [] } } }),
@@ -253,8 +295,36 @@ describe('validateMessageDraft', () => {
     ).toContain('msg_seq')
   })
 
+  it('rejects msg_id together with event_id and invalid suggestions', () => {
+    expect(
+      validateMessageDraft(draft({ content: 'hi', msgId: 'MSG_1', eventId: 'EVT_1' }), 'group'),
+    ).toContain('只能填写一个')
+    expect(
+      validateMessageDraft(
+        draft({ content: 'hi', suggestPrompts: ['1', '2', '3', '4'] }),
+        'c2c',
+      ),
+    ).toContain('最多 3 条')
+    expect(
+      validateMessageDraft(
+        draft({ content: 'hi', suggestPrompts: ['一'.repeat(21)] }),
+        'c2c',
+      ),
+    ).toContain('最多 20 个汉字')
+  })
+
   it('accepts a complete draft', () => {
     expect(validateMessageDraft(draft({ content: 'hi', msgId: 'MSG_1' }), 'group')).toBeNull()
+    expect(
+      validateMessageDraft(
+        draft({
+          content: 'hi',
+          eventId: 'EVT_1',
+          suggestPrompts: ['继续', '换个说法'],
+        }),
+        'c2c',
+      ),
+    ).toBeNull()
   })
 })
 

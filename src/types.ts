@@ -60,6 +60,9 @@ export interface GroupEntry {
   memberCount?: number | null
   /** Cross-app group OpenID (2026-11-16 API change), set when a third-party app is bound. */
   unionGroupOpenid?: string | null
+  /** Group owner openid / union openid (2026-12-11 API change). */
+  ownerOpenid?: string | null
+  ownerUnionOpenid?: string | null
   source?: string | null
   firstSeen: string
   lastSeen: string

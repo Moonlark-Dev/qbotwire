@@ -230,6 +230,8 @@ impl Core {
                         info.name,
                         info.member_count,
                         info.union_group_openid,
+                        info.owner_openid,
+                        info.owner_union_openid,
                     ) {
                         Ok(Some(_)) => core.emit_cache(core.cache.snapshot()),
                         Ok(None) => {}
@@ -258,6 +260,8 @@ impl Core {
             info.name,
             info.member_count,
             info.union_group_openid,
+            info.owner_openid,
+            info.owner_union_openid,
         )?;
         self.emit_cache(self.cache.snapshot());
         Ok(updated)

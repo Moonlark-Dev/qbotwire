@@ -204,6 +204,26 @@ impl CacheStore {
                     );
                 }
             }
+            // 2026-12-11: bot state / permission / role changes all carry a
+            // group_openid, so they can still seed the local group cache.
+            "GROUP_BOT_PROACTIVE_MSG_CHANGE"
+            | "GROUP_BOT_RECV_SCOPE_CHANGE"
+            | "GROUP_BOT_PERMISSION_CHANGE"
+            | "GROUP_MEMBER_ROLE_CHANGE" => {
+                if let Some(group_openid) = get_str(data, "group_openid") {
+                    changed |= upsert_group(
+                        &mut store,
+                        &group_openid,
+                        None,
+                        None,
+                        None,
+                        None,
+                        event_type,
+                        &now,
+                        false,
+                    );
+                }
+            }
             _ => {}
         }
 
@@ -213,12 +233,15 @@ impl CacheStore {
         Ok(changed)
     }
 
+    #[allow(clippy::too_many_arguments)]
     pub fn update_group_info(
         &self,
         openid: &str,
         name: Option<String>,
         member_count: Option<i64>,
         union_group_openid: Option<String>,
+        owner_openid: Option<String>,
+        owner_union_openid: Option<String>,
     ) -> AppResult<Option<GroupEntry>> {
         let mut store = self.lock();
         let Some(group) = store.groups.get_mut(openid) else {
@@ -234,6 +257,14 @@ impl CacheStore {
             union_group_openid.filter(|value| !value.trim().is_empty())
         {
             group.union_group_openid = Some(union_group_openid);
+        }
+        if let Some(owner_openid) = owner_openid.filter(|value| !value.trim().is_empty()) {
+            group.owner_openid = Some(owner_openid);
+        }
+        if let Some(owner_union_openid) =
+            owner_union_openid.filter(|value| !value.trim().is_empty())
+        {
+            group.owner_union_openid = Some(owner_union_openid);
         }
         group.info_fetched_at = Some(now_iso());
         let updated = group.clone();
@@ -351,6 +382,8 @@ fn upsert_group(
             avatar: None,
             member_count: None,
             union_group_openid: None,
+            owner_openid: None,
+            owner_union_openid: None,
             source: Some(source.to_string()),
             first_seen: now.to_string(),
             last_seen: now.to_string(),
@@ -576,12 +609,19 @@ mod tests {
                 Some("新名字".into()),
                 Some(42),
                 Some("union-g-2".into()),
+                Some("owner-g-2".into()),
+                Some("owner-union-g-2".into()),
             )
             .unwrap()
             .unwrap();
         assert_eq!(updated.name.as_deref(), Some("新名字"));
         assert_eq!(updated.member_count, Some(42));
         assert_eq!(updated.union_group_openid.as_deref(), Some("union-g-2"));
+        assert_eq!(updated.owner_openid.as_deref(), Some("owner-g-2"));
+        assert_eq!(
+            updated.owner_union_openid.as_deref(),
+            Some("owner-union-g-2")
+        );
         assert!(!cache.needs_group_info("g-2"));
         let snapshot = cache.rename("group", "g-2", "手工名称").unwrap();
         assert_eq!(snapshot.groups[0].name.as_deref(), Some("手工名称"));
@@ -655,6 +695,71 @@ mod tests {
         assert_eq!(user.union_openid.as_deref(), Some("union-u-4"));
         assert_eq!(user.allow_proactive_msg, Some(true));
         assert!(user.info_fetched_at.is_some());
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn ingests_the_2026_12_11_group_state_events() {
+        let dir = temp_dir("v20261211");
+        let cache = CacheStore::open(&dir).unwrap();
+        for (event_type, data) in [
+            (
+                "GROUP_BOT_PROACTIVE_MSG_CHANGE",
+                json!({
+                    "timestamp": 1796119332,
+                    "group_openid": "g-6",
+                    "bot_openid": "bot-6",
+                    "op_member_openid": "op-6",
+                    "allow_proactive_msg": false,
+                    "previous_allow_proactive_msg": true
+                }),
+            ),
+            (
+                "GROUP_BOT_RECV_SCOPE_CHANGE",
+                json!({
+                    "timestamp": 1796119332,
+                    "group_openid": "g-6",
+                    "bot_openid": "bot-6",
+                    "op_member_openid": "op-6",
+                    "recv_msg_setting": "all",
+                    "previous_recv_msg_setting": "only_mention"
+                }),
+            ),
+            (
+                "GROUP_BOT_PERMISSION_CHANGE",
+                json!({
+                    "timestamp": 1796119332,
+                    "group_openid": "g-6",
+                    "bot_openid": "bot-6",
+                    "op_member_openid": "op-6",
+                    "changes": [{ "permission": "remove_member", "enabled": true }]
+                }),
+            ),
+            (
+                "GROUP_MEMBER_ROLE_CHANGE",
+                json!({
+                    "timestamp": 1796119332,
+                    "group_openid": "g-6",
+                    "member_openid": "bot-6",
+                    "op_member_openid": "op-6",
+                    "member_role": "admin",
+                    "previous_member_role": "member",
+                    "admin_permissions": [
+                        { "permission": "remove_member", "group_authorized": true }
+                    ]
+                }),
+            ),
+        ] {
+            assert!(cache.ingest_event(event_type, &data).unwrap());
+        }
+        let snapshot = cache.snapshot();
+        let group = snapshot
+            .groups
+            .iter()
+            .find(|group| group.openid == "g-6")
+            .expect("group from a group state event");
+        assert_eq!(group.source.as_deref(), Some("GROUP_MEMBER_ROLE_CHANGE"));
+        assert_eq!(group.message_count, 0);
         let _ = fs::remove_dir_all(&dir);
     }
 

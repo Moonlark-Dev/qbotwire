@@ -93,6 +93,14 @@ const validationError = computed(() => validateMessageDraft(draft, props.scope))
 const keyboardError = computed(() => parseKeyboardJson(draft.keyboardJson).error)
 const replyHint = computed(() => passiveReplyHint(props.scope))
 const msgIdPlaceholder = computed(() => passiveReplyMsgIdPlaceholder(props.scope))
+const eventIdHint = computed(() =>
+  props.scope === 'group'
+    ? '群消息支持 INTERACTION_CREATE / GROUP_ADD_ROBOT / GROUP_BOT_RECV_SCOPE_CHANGE 事件最外层的 id。'
+    : '单聊支持 INTERACTION_CREATE / C2C_MSG_RECEIVE / FRIEND_ADD 事件最外层的 id。',
+)
+const showSuggestPrompts = computed(
+  () => props.scope === 'c2c' && (draft.kind === 'text' || draft.kind === 'markdown'),
+)
 const copied = ref(false)
 
 /** Markdown caret tracking for the material-library quick insert. */
@@ -162,6 +170,15 @@ function addEmbedField() {
 
 function removeEmbedField(index: number) {
   draft.embedFields.splice(index, 1)
+}
+
+function addSuggestPrompt() {
+  if (draft.suggestPrompts.length >= 3) return
+  draft.suggestPrompts.push('')
+}
+
+function removeSuggestPrompt(index: number) {
+  draft.suggestPrompts.splice(index, 1)
 }
 
 function insertKeyboardExample() {
@@ -489,9 +506,54 @@ function apply() {
               />
             </label>
           </div>
+          <label v-if="scope === 'group' || scope === 'c2c'" class="field event-id-field">
+            <span class="field-label">event_id（与 msg_id 二选一）</span>
+            <input
+              v-model="draft.eventId"
+              class="input mono"
+              type="text"
+              placeholder="事件最外层的 id（可留空）"
+              spellcheck="false"
+            />
+          </label>
           <p class="field-hint">
             {{ replyHint }}
+            <template v-if="scope === 'group' || scope === 'c2c'"> {{ eventIdHint }}</template>
           </p>
+        </section>
+
+        <section v-if="showSuggestPrompts" class="section">
+          <div class="section-head">
+            <h3 class="section-title">自动建议 suggest_prompt</h3>
+            <div class="section-actions">
+              <button
+                v-if="draft.suggestPrompts.length < 3"
+                class="link-btn"
+                type="button"
+                @click="addSuggestPrompt"
+              >
+                <Plus :size="12" /> 添加建议
+              </button>
+            </div>
+          </div>
+          <div v-for="(_, index) in draft.suggestPrompts" :key="index" class="row-inputs">
+            <input
+              v-model="draft.suggestPrompts[index]"
+              class="input"
+              type="text"
+              maxlength="20"
+              placeholder="点击后直接作为用户消息发送"
+            />
+            <button
+              class="remove-btn"
+              type="button"
+              title="删除该建议"
+              @click="removeSuggestPrompt(index)"
+            >
+              <X :size="13" />
+            </button>
+          </div>
+          <p class="field-hint">单聊文本 / Markdown 消息可带自动建议：最多 3 条、每条最多 20 个汉字。</p>
         </section>
 
         <section class="section">

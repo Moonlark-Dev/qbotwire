@@ -97,6 +97,51 @@ function fields(...items: Array<FormattedField | null>): FormattedField[] {
   return items.filter((item): item is FormattedField => item !== null)
 }
 
+const PERMISSION_LABELS: Record<string, string> = {
+  remove_member: '移除群成员',
+  recall_others_message: '撤回他人消息',
+  at_all_members: '@全体成员',
+}
+
+function permissionLabel(value: unknown): string {
+  const key = text(value)
+  const label = PERMISSION_LABELS[key]
+  return label ? `${label}（${key}）` : key
+}
+
+/** `admin_permissions` keeps a `group_authorized` flag per permission item. */
+function adminPermissionsText(value: unknown): string {
+  if (!Array.isArray(value)) return ''
+  return value
+    .map((item) => {
+      const row = record(item)
+      const state =
+        row.group_authorized === true ? '已授权' : row.group_authorized === false ? '未授权' : ''
+      return `${permissionLabel(row.permission)}${state ? `：${state}` : ''}`
+    })
+    .filter(Boolean)
+    .join('；')
+}
+
+/** `changes` in GROUP_BOT_PERMISSION_CHANGE carries `enabled`. */
+function permissionChangesText(value: unknown): string {
+  if (!Array.isArray(value)) return ''
+  return value
+    .map((item) => {
+      const row = record(item)
+      const state = row.enabled === true ? '开启' : row.enabled === false ? '关闭' : ''
+      return `${permissionLabel(row.permission)}${state ? `：${state}` : ''}`
+    })
+    .filter(Boolean)
+    .join('；')
+}
+
+function switchText(value: unknown): string {
+  if (value === true) return '开启'
+  if (value === false) return '关闭'
+  return ''
+}
+
 function entityField(
   label: string,
   value: unknown,
@@ -184,8 +229,12 @@ const EVENT_TITLES: Record<string, { title: string; category: EventCategory }> =
   GROUP_DEL_ROBOT: { title: '机器人离群', category: 'lifecycle' },
   GROUP_MEMBER_ADD: { title: '群成员加入', category: 'member' },
   GROUP_MEMBER_REMOVE: { title: '群成员退出', category: 'member' },
-  GROUP_MSG_REJECT: { title: '群消息被拒收', category: 'lifecycle' },
-  GROUP_MSG_RECEIVE: { title: '重新接收群消息', category: 'lifecycle' },
+  GROUP_MSG_REJECT: { title: '群消息被拒收（已下线）', category: 'lifecycle' },
+  GROUP_MSG_RECEIVE: { title: '重新接收群消息（已下线）', category: 'lifecycle' },
+  GROUP_BOT_PROACTIVE_MSG_CHANGE: { title: '机器人主动消息开关变更', category: 'lifecycle' },
+  GROUP_BOT_RECV_SCOPE_CHANGE: { title: '机器人接收消息范围变更', category: 'lifecycle' },
+  GROUP_BOT_PERMISSION_CHANGE: { title: '机器人管理员权限变更', category: 'lifecycle' },
+  GROUP_MEMBER_ROLE_CHANGE: { title: '群成员角色变更', category: 'member' },
   READY: { title: '网关就绪', category: 'lifecycle' },
   RESUMED: { title: '会话恢复', category: 'lifecycle' },
   INTERACTION_CREATE: { title: '按钮交互', category: 'interaction' },
@@ -216,6 +265,10 @@ function messageView(
   const rawMentions = Array.isArray(data.mentions) ? data.mentions : []
   const isGuild = type.includes('GUILD') || type === 'MESSAGE_CREATE' || type === 'AT_MESSAGE_CREATE' || type === 'DIRECT_MESSAGE_CREATE'
   const isC2c = type === 'C2C_MESSAGE_CREATE' || type === 'C2C_MSG_RECEIVE'
+  // 戳一戳 is not a separate dispatch: it arrives as a message event with
+  // `message_type=104` and a `nudge` object (from / to / action).
+  const nudge = isRecord(data.nudge) ? data.nudge : null
+  const isPoke = Number(data.message_type) === 104 || nudge !== null
 
   const authorOpenid = isGuild
     ? author.id ?? author.user_openid
@@ -256,6 +309,34 @@ function messageView(
     })
     .filter((entity): entity is EventEntity => entity !== null)
 
+  const nudgeFrom = nudge ? record(nudge.from) : {}
+  const nudgeTo = nudge ? record(nudge.to) : {}
+  const nudgeOpenid = (item: Data) => (isC2c ? item.user_openid ?? item.id : item.member_openid ?? item.id)
+  const nudgeFromEntity = userEntity(
+    nudgeOpenid(nudgeFrom),
+    {
+      name: nudgeFrom.member_nickname ?? nudgeFrom.username,
+      avatar: nudgeFrom.avatar,
+      unionOpenid: nudgeFrom.union_openid,
+      bot: nudgeFrom.bot,
+    },
+    lookup,
+  )
+  const nudgeToEntity = userEntity(
+    nudgeOpenid(nudgeTo),
+    {
+      name: nudgeTo.member_nickname ?? nudgeTo.username,
+      avatar: nudgeTo.avatar,
+      unionOpenid: nudgeTo.union_openid,
+      bot: nudgeTo.bot,
+    },
+    lookup,
+  )
+  const nudgeFromName =
+    text(nudgeFrom.member_nickname) || text(nudgeFrom.username) || text(nudgeOpenid(nudgeFrom))
+  const nudgeToName =
+    text(nudgeTo.member_nickname) || text(nudgeTo.username) || text(nudgeOpenid(nudgeTo))
+
   const fieldsList = fields(
     field('消息 ID', data.id),
     isGroupChat ? entityField('群 OpenID', data.group_openid, group) : null,
@@ -283,17 +364,24 @@ function messageView(
           entities: mentionEntities.filter((entity) => entity.name),
         }
       : null,
+    isPoke ? entityField('发起者', nudgeFromName, nudgeFromEntity, false) : null,
+    isPoke ? entityField('发起者 OpenID', nudgeOpenid(nudgeFrom), nudgeFromEntity) : null,
+    isPoke ? entityField('接收者', nudgeToName, nudgeToEntity, false) : null,
+    isPoke ? entityField('接收者 OpenID', nudgeOpenid(nudgeTo), nudgeToEntity) : null,
+    isPoke ? field('戳一戳动作', nudge?.action, false) : null,
+    isPoke && nudgeTo.is_you === true ? field('接收者是当前机器人', '是', false) : null,
   )
 
   const displayed = stripMentions(content)
+  const viewTitle = isPoke ? (isC2c ? '单聊戳一戳' : isGuild ? '戳一戳' : '群聊戳一戳') : title
   return {
-    title,
+    title: viewTitle,
     subtitle: displayed || '(空消息)',
     category: 'message',
     fields: fieldsList,
     content: displayed,
     group,
-    author: authorEntity,
+    author: authorEntity ?? nudgeFromEntity,
     mentions: mentionEntities,
     raw: data,
   }
@@ -373,6 +461,78 @@ export function formatEvent(event: GatewayEvent, lookup?: EventLookup): Formatte
         ),
         group,
         author: member,
+        raw: data,
+      }
+    }
+    case 'GROUP_BOT_PROACTIVE_MSG_CHANGE': {
+      const group = groupEntity(data.group_openid, lookup)
+      return {
+        title,
+        subtitle: text(data.group_openid),
+        category,
+        fields: fields(
+          entityField('群 OpenID', data.group_openid, group),
+          field('机器人 OpenID', data.bot_openid),
+          field('操作者', data.op_member_openid),
+          field('主动消息', switchText(data.allow_proactive_msg), false),
+          field('变更前', switchText(data.previous_allow_proactive_msg), false),
+          field('时间', timestampText(data.timestamp)),
+        ),
+        group,
+        raw: data,
+      }
+    }
+    case 'GROUP_BOT_RECV_SCOPE_CHANGE': {
+      const group = groupEntity(data.group_openid, lookup)
+      return {
+        title,
+        subtitle: text(data.group_openid),
+        category,
+        fields: fields(
+          entityField('群 OpenID', data.group_openid, group),
+          field('机器人 OpenID', data.bot_openid),
+          field('操作者', data.op_member_openid),
+          field('接收消息范围', data.recv_msg_setting, false),
+          field('变更前', data.previous_recv_msg_setting, false),
+          field('时间', timestampText(data.timestamp)),
+        ),
+        group,
+        raw: data,
+      }
+    }
+    case 'GROUP_BOT_PERMISSION_CHANGE': {
+      const group = groupEntity(data.group_openid, lookup)
+      return {
+        title,
+        subtitle: text(data.group_openid),
+        category,
+        fields: fields(
+          entityField('群 OpenID', data.group_openid, group),
+          field('机器人 OpenID', data.bot_openid),
+          field('操作者', data.op_member_openid),
+          field('权限变更', permissionChangesText(data.changes), false),
+          field('时间', timestampText(data.timestamp)),
+        ),
+        group,
+        raw: data,
+      }
+    }
+    case 'GROUP_MEMBER_ROLE_CHANGE': {
+      const group = groupEntity(data.group_openid, lookup)
+      return {
+        title,
+        subtitle: text(data.member_openid),
+        category,
+        fields: fields(
+          entityField('群 OpenID', data.group_openid, group),
+          field('成员 OpenID', data.member_openid),
+          field('操作者', data.op_member_openid),
+          field('变更前角色', data.previous_member_role, false),
+          field('角色', data.member_role, false),
+          field('管理员权限', adminPermissionsText(data.admin_permissions), false),
+          field('时间', timestampText(data.timestamp)),
+        ),
+        group,
         raw: data,
       }
     }

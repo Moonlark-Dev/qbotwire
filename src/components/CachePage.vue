@@ -308,6 +308,10 @@ async function confirmClearNow() {
           <template v-if="detailGroup">
             <dt>Union 群 OpenID</dt>
             <dd class="mono">{{ detailGroup.unionGroupOpenid || '—' }}</dd>
+            <dt>群主 OpenID</dt>
+            <dd class="mono">{{ detailGroup.ownerOpenid || '—' }}</dd>
+            <dt>群主 Union OpenID</dt>
+            <dd class="mono">{{ detailGroup.ownerUnionOpenid || '—' }}</dd>
             <dt>成员数</dt>
             <dd>{{ detailGroup.memberCount ?? '—' }}</dd>
           </template>
